@@ -59,7 +59,7 @@ Work in a clone of `droneload-team` in the scratchpad.
   - `purchase.yml`: fields **Item / Article**, **Link / Lien**, **Price / Prix**, **Why needed / Pourquoi**, **Who orders it / Qui commande**. It applies the label `purchase`; create that label in `droneload-team` first.
   - `software-task.yml` (English only): **Problem**, **Done when**, **Unverified claims** (optional).
   - Leave the milestone out of the forms. Issue forms cannot set one, so it is set on the board.
-- [ ] **Step 4: Validate the YAML.** Run `python3 -c "import sys,yaml;[yaml.safe_load(open(f)) for f in sys.argv[1:]]" <files>`, or the standard-library fallback `ruby -ryaml` if PyYAML is missing. Expected: no error.
+- [ ] **Step 4: Validate the YAML.** Run `python3 -c "import sys,yaml;[yaml.safe_load(open(f)) for f in sys.argv[1:]]" <files>`. Expected: no error.
 - [ ] **Step 5: Commit and push the team repo to `main`.** This is a new repo with no shared branch, so committing straight to `main` is fine. Commit the code repo's `software-task.yml` on the branch `docs/project-management`.
 - [ ] **Step 6: Verify.** Run `gh api repos/fzizzle/droneload-team/contents/.github/ISSUE_TEMPLATE -q '.[].name'`. Expected: `config.yml`, `purchase.yml`, `task.yml`.
 
