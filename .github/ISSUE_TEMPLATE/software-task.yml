@@ -1,0 +1,22 @@
+name: Software task
+description: A bug, a change or a check in the code
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is wrong or missing, with file and line where known.
+    validations:
+      required: true
+  - type: textarea
+    id: done-when
+    attributes:
+      label: Done when
+      value: "- [ ] "
+    validations:
+      required: true
+  - type: textarea
+    id: unverified
+    attributes:
+      label: Unverified claims
+      description: Hardware or package behaviour not yet checked on the real thing.

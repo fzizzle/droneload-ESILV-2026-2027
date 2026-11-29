@@ -35,7 +35,6 @@ scripts/
 └── build_opencv.sh             # Compile OpenCV avec GStreamer et aruco
 docs/                           # Architecture, règles du concours, carte de mission, plans et guide de montage F450
 logs/                           # Journaux de branche et décisions
-TODO.md                         # Problèmes connus et travail restant
 ```
 
 `navigation`, `payload`, `comms` et `mission` sont prévus et ne contiennent qu'un court README. Voir [`docs/architecture.md`](docs/architecture.md) (en anglais).
@@ -156,7 +155,7 @@ La dernière ligne doit indiquer `Detections saved to detections.csv`. Les résu
 | Marqueurs du projet (`DICT_4X4_50`) | Non testés sur des images réelles |
 | Vol de démonstration | Testé uniquement dans le simulateur ArduPilot 4.7.2, sur un flux optique simulé sans GPS, pas sur un drone |
 
-Sur les images de test Shadow-ArUco, le détecteur a trouvé 58 % des marqueurs annotés, et 4 % de ses détections ne correspondaient à aucune annotation. Avec le suivi, il en a trouvé 55 %, et 1 % ne correspondaient pas. Ces images utilisent un autre dictionnaire, si bien que ces chiffres ne valent pas forcément pour les marqueurs du projet. Le travail restant figure dans `TODO.md`.
+Sur les images de test Shadow-ArUco, le détecteur a trouvé 58 % des marqueurs annotés, et 4 % de ses détections ne correspondaient à aucune annotation. Avec le suivi, il en a trouvé 55 %, et 1 % ne correspondaient pas. Ces images utilisent un autre dictionnaire, si bien que ces chiffres ne valent pas forcément pour les marqueurs du projet. Le travail restant figure dans les [issues](https://github.com/fzizzle/droneload-ESILV-2026-2027/issues).
 
 ## Utilisation
 
@@ -302,7 +301,7 @@ Les contributeurs et les agents de code suivent [`AGENTS.md`](AGENTS.md) (en ang
 **Agents :** lisez et utilisez les fichiers Markdown du projet, en n'ouvrant que ce qui est utile à la tâche :
 
 - [`AGENTS.md`](AGENTS.md) : règles pour tout travail dans ce dépôt
-- [`TODO.md`](TODO.md) : problèmes connus et travail restant
+- [Issues](https://github.com/fzizzle/droneload-ESILV-2026-2027/issues) : problèmes connus et travail restant
 - [`docs/architecture.md`](docs/architecture.md) : modules et dépendances entre eux
 - [`logs/DECISIONS.md`](logs/DECISIONS.md) : décisions durables
 - [`docs/contest-rules.md`](docs/contest-rules.md) : règles provisoires de Droneload 2027, pour les questions sur le concours

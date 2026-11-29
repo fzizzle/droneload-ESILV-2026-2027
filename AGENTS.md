@@ -13,7 +13,7 @@ Rules for every agent and contributor. This file loads into each agent session, 
 
 Some contributors use free plans.
 
-- Read only what the task needs: `TODO.md`, `logs/DECISIONS.md` and your branch's log. Open the README, other logs or other files only when required.
+- Read only what the task needs: the issue you are working on (`gh issue view`), `logs/DECISIONS.md` and your branch's log. Open the README, other logs or other files only when required.
 - Never open `test_footage/`, images or videos unless the task needs it.
 - Run `./scripts/check.sh` instead of separate commands. Its output is short.
 - Do not paste long output into logs or pull requests. Summarise it.
@@ -24,9 +24,9 @@ Some contributors use free plans.
 
 1. Create a branch: `<type>/<short-description>`, with type `feature`, `fix`, `docs`, `test` or `chore`. Never commit directly to `main`.
 2. Create `logs/YYYY-MM-DD-<branch-name>.md` from `logs/TEMPLATE.md`, replacing `/` with `-`. Keep it to 20 lines and update it as you work.
-3. Keep the branch to one purpose. Put unrelated problems in `TODO.md`.
+3. Keep the branch to one purpose. Put unrelated problems in a new issue in this repo (`gh issue create --project "Droneload 2027"`). Tasks live on the private GitHub Project "Droneload 2027". Plans written before 2026-11-29 cite `TODO.md`: an item there means the issue with the same title, "tick" means close it with `Closes #n`, and "record in `TODO.md`" means comment on the issue or open a new one. Never recreate `TODO.md`.
 4. Add lasting decisions to `logs/DECISIONS.md`, one line each.
-5. Commit to your branch as you work, without waiting to be asked. When finished, push it and open a pull request saying what changed, how it was verified and what remains.
+5. Commit to your branch as you work, without waiting to be asked. When finished, push it and open a pull request saying what changed, how it was verified and what remains. Link it to its issue with `Closes #n`.
 
 Push only to `origin`. Never force-push shared branches or edit another agent's log entries.
 
@@ -78,5 +78,5 @@ For changes meant to cope with camera shake, also run `python -m testing.vibrati
 ## Done Means
 
 - [ ] `./scripts/check.sh` passes
-- [ ] Log, `TODO.md` and both READMEs are up to date
+- [ ] Log, board issues and both READMEs are up to date
 - [ ] Pull request is open
