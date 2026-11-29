@@ -35,7 +35,6 @@ scripts/
 └── build_opencv.sh             # Builds OpenCV with GStreamer and aruco
 docs/                           # Architecture, contest rules, mission map, plans and the F450 build guide
 logs/                           # Branch logs and decisions
-TODO.md                         # Known problems and open work
 ```
 
 `navigation`, `payload`, `comms` and `mission` are planned and hold only a short README. See [`docs/architecture.md`](docs/architecture.md).
@@ -156,7 +155,7 @@ The last line should say `Detections saved to detections.csv`. The results are i
 | Project markers (`DICT_4X4_50`) | Not tested on real footage |
 | Flight demo | Tested in the ArduPilot 4.7.2 simulator only, on simulated optical flow without GPS, not on a drone |
 
-On the Shadow-ArUco test footage, the detector found 58% of annotated markers, and 4% of its detections did not match the annotations. With tracking, it found 55% and 1% did not match. That footage uses a different dictionary, so these figures may not apply to project markers. `TODO.md` tracks open work.
+On the Shadow-ArUco test footage, the detector found 58% of annotated markers, and 4% of its detections did not match the annotations. With tracking, it found 55% and 1% did not match. That footage uses a different dictionary, so these figures may not apply to project markers. Open work is tracked in the [issues](https://github.com/fzizzle/droneload-ESILV-2026-2027/issues).
 
 ## Usage
 
@@ -302,7 +301,7 @@ Contributors and coding agents follow [`AGENTS.md`](AGENTS.md). Work happens on 
 **Agents:** read and use the project's Markdown files, opening only what the task needs:
 
 - [`AGENTS.md`](AGENTS.md): rules for all work in this repository
-- [`TODO.md`](TODO.md): known problems and open work
+- [Issues](https://github.com/fzizzle/droneload-ESILV-2026-2027/issues): known problems and open work
 - [`docs/architecture.md`](docs/architecture.md): modules and how they depend on each other
 - [`logs/DECISIONS.md`](logs/DECISIONS.md): lasting decisions
 - [`docs/contest-rules.md`](docs/contest-rules.md): provisional Droneload 2027 rules, for contest questions
