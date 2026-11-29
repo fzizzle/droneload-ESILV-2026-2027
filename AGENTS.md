@@ -24,7 +24,7 @@ Some contributors use free plans.
 
 1. Create a branch: `<type>/<short-description>`, with type `feature`, `fix`, `docs`, `test` or `chore`. Never commit directly to `main`.
 2. Create `logs/YYYY-MM-DD-<branch-name>.md` from `logs/TEMPLATE.md`, replacing `/` with `-`. Keep it to 20 lines and update it as you work.
-3. Keep the branch to one purpose. Put unrelated problems in a new issue in this repo (`gh issue create --project "Droneload 2027"`). Tasks live on the private GitHub Project "Droneload 2027". Plans that cite a `TODO.md` item mean the issue with the same title.
+3. Keep the branch to one purpose. Put unrelated problems in a new issue in this repo (`gh issue create --project "Droneload 2027"`). Tasks live on the private GitHub Project "Droneload 2027". Plans written before 2026-11-29 cite `TODO.md`: an item there means the issue with the same title, "tick" means close it with `Closes #n`, and "record in `TODO.md`" means comment on the issue or open a new one. Never recreate `TODO.md`.
 4. Add lasting decisions to `logs/DECISIONS.md`, one line each.
 5. Commit to your branch as you work, without waiting to be asked. When finished, push it and open a pull request saying what changed, how it was verified and what remains. Link it to its issue with `Closes #n`.
 
