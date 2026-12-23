@@ -8,28 +8,42 @@ class PiCamera2Source:
         self.picam2 = None
 
     def open(self):
+        self.release()
         self.picam2 = Picamera2()
-        config = self.picam2.create_preview_configuration(
-            main={"size": self.size, "format": self.format}
-        )
-        self.picam2.configure(config)
-        self.picam2.start()
+        try:
+            config = self.picam2.create_preview_configuration(
+                main={"size": self.size, "format": self.format}
+            )
+            self.picam2.configure(config)
+            self.picam2.start()
 
-        # Reduce motion blur + compensate with gain
-        self.picam2.set_controls({
-            "ExposureTime": 5000,   
-            "AnalogueGain": 4.0     
-        })
+            # Reduce motion blur + compensate with gain
+            self.picam2.set_controls({
+                "ExposureTime": 5000,
+                "AnalogueGain": 4.0
+            })
+        except BaseException:   # includes Ctrl+C, which must not leave the camera open either
+            try:
+                self.release()
+            except Exception as error:
+                print(f"[WARNING] Camera cleanup failed: {error}")
+            raise
         return True
 
     def read(self):
         if self.picam2 is None:
             return False, None
-        frame_rgb = self.picam2.capture_array()
-        frame_bgr = cv2.cvtColor(frame_rgb, cv2.COLOR_RGB2BGR)
-        return True, frame_bgr
+        frame = self.picam2.capture_array()
+        # Picamera2 RGB888 arrays are already in OpenCV's BGR order.
+        if self.format != "RGB888":
+            frame = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
+        return True, frame
 
     def release(self):
-        if self.picam2 is not None:
-            self.picam2.stop()
-            self.picam2 = None
+        if self.picam2 is None:
+            return
+        picam2, self.picam2 = self.picam2, None
+        try:
+            picam2.stop()
+        finally:
+            picam2.close()   # stop() alone keeps the device acquired
