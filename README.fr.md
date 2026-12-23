@@ -15,6 +15,7 @@ droneload/
 ├── navigation/  payload/  comms/  mission/   # Prévus
 └── vision/                     # Détection des marqueurs
     ├── detect.py               # Boucle de détection et options en ligne de commande
+    ├── recording.py            # File d’attente et encodage vidéo en direct
     ├── pose.py                 # Position du marqueur en mètres
     ├── camera_opencv.py        # Toute source lisible par cv2.VideoCapture
     ├── camera_rubikpi_csi.py   # Caméra CSI du RubikPi (pipeline GStreamer)
@@ -180,7 +181,13 @@ Si une caméra cesse d'envoyer des images, le programme la rouvre toutes les 2 s
 
 Un marqueur n'est signalé qu'après avoir été vu sur 3 des 5 dernières images, à la position détectée sur cette image. `--no-track` signale chaque détection, ce qu'exige une image seule.
 
-`--show` affiche la vidéo annotée dans une fenêtre ; appuyez sur `q` pour arrêter. Un fichier vidéo est lu à sa vitesse normale. `--record out.mp4` enregistre la même vidéo. L'enregistrement d'un fichier vidéo conserve sa fréquence d'images. Celui d'une caméra est écrit à 30 images par seconde en temps réel : des images sont répétées ou sautées si la boucle tourne plus lentement ou plus vite. Les marqueurs confirmés sont entourés en vert avec leur ID, les autres en gris, et le coin supérieur gauche indique le temps de détection, les images par seconde et les deux nombres. Par exemple, pour observer le suivi sur les images Shadow-ArUco :
+`--show` affiche la vidéo annotée dans une fenêtre. Les fichiers vidéo sont lus à leur vitesse normale. Appuyez sur `q` pour arrêter. Les marqueurs confirmés sont entourés en vert avec leur ID, les autres en gris. Le coin supérieur gauche indique le temps de détection, le nombre d’images traitées par seconde et le nombre de marqueurs de chaque catégorie.
+
+`--record out.mp4` enregistre la vidéo annotée. Pour un fichier, l’enregistrement conserve toutes les images et la fréquence d’origine. Pour une caméra en direct, l’enregistreur vise 30 images par seconde en répétant ou en sautant des images. Si la caméra s’interrompt ou si l’encodage prend du retard, l’enregistreur ignore les images en excès pour que la détection continue. La vidéo peut alors être plus courte que la durée réelle.
+
+En direct, la file d’attente contient au plus 15 images et l’enregistreur écrit au maximum 10 copies d’une même image. À l’arrêt, il signale le nombre d’images perdues et attend jusqu’à 5 secondes la fin de l’encodage. Au-delà de ce délai, le fichier risque d’être illisible.
+
+Exécutez cette commande pour observer le suivi sur les images Shadow-ArUco.
 
 ```bash
 python -m droneload.vision --source "test_footage/shadow-aruco/video_5/%05d.png" --dict DICT_ARUCO_MIP_36h12 --show
@@ -289,6 +296,8 @@ for level in mild moderate severe; do
         --write test_footage/shaken/shadow-aruco-$level.mp4 --level $level
 done
 ```
+
+Le test de vibrations et l’étude du lissage lisent la vidéo image par image. Gardez la source accessible pour chaque passage. La mémoire utilisée augmente encore avec le nombre de résultats de détection.
 
 Pour en regarder une : `python -m droneload.vision --source test_footage/shaken/fdcl-gwu-moderate.mp4 --dict DICT_ARUCO_ORIGINAL --show`. Pour évaluer une méthode, lancez `python -m testing.vibration_test --source test_footage/fdcl-gwu/test_video.mp4 --dict DICT_ARUCO_ORIGINAL`, qui applique les mêmes secousses et compare avec les images d'origine. La référence se trouve dans `droneload/vision/README.md`.
 
