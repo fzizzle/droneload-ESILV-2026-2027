@@ -5,6 +5,8 @@
 # Add --write OUT.mp4 --level moderate to save the shaken footage instead.
 import argparse
 import math
+from functools import lru_cache
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -54,12 +56,23 @@ def motion_blur(frame, length_px, angle_deg):
     kernel   = cv2.warpAffine(kernel, rotation, (length_px, length_px))
     return cv2.filter2D(frame, -1, kernel / kernel.sum())
 
+@lru_cache(maxsize=2)
+def pixel_grid(width, height):
+    """Return the x and y of every pixel, read-only because they are cached."""
+    grid = np.meshgrid(np.arange(width, dtype=np.float32), np.arange(height, dtype=np.float32))
+    for axis in grid:
+        axis.flags.writeable = False
+    return grid
+
 def rolling_wobble(frame, amplitude_px, phase):
     """Shift each row sideways, as a rolling shutter does under vibration."""
     height, width = frame.shape[:2]
-    map_x, map_y  = np.meshgrid(np.arange(width, dtype=np.float32), np.arange(height, dtype=np.float32))
-    map_x += amplitude_px * np.sin(2 * np.pi * map_y / WOBBLE_PERIOD + phase)
-    return cv2.remap(frame, map_x, map_y, cv2.INTER_LINEAR)
+    grid_x, grid_y = pixel_grid(width, height)
+    rows  = np.arange(height, dtype=np.float32)
+    shift = amplitude_px * np.sin(2 * np.pi * rows / WOBBLE_PERIOD + phase)
+    map_x = grid_x.copy()
+    map_x += shift[:, np.newaxis]
+    return cv2.remap(frame, map_x, grid_y, cv2.INTER_LINEAR)
 
 def find_markers(frame, detector):
     """Return (id, cx, cy, side_px) for each marker, filtered as the detection loop does."""
@@ -67,9 +80,9 @@ def find_markers(frame, detector):
     corners, ids, _ = detector.detectMarkers(gray)
     if ids is None:
         return []
-    return [(int(marker_id), *detect.center_of(corner), detect.marker_min_side(corner))
+    return [(int(marker_id), *detect.center_of(corner), side)
             for corner, marker_id in zip(corners, ids.flatten())
-            if detect.marker_min_side(corner) >= detect.MIN_SIDE_PX]
+            if (side := detect.marker_min_side(corner)) >= detect.MIN_SIDE_PX]
 
 def is_found(frame, detector):
     return any(marker_id == MARKER_ID for marker_id, *_ in find_markers(frame, detector))
@@ -88,17 +101,46 @@ def print_table(name, levels, rate):
         frame = make_frame(side)
         print(f"{side:>7} px  " + "".join(f"{100 * rate(frame, level):>5.0f}%" for level in levels))
 
-def read_frames(source):
-    """Return the source's frames and frame rate."""
-    capture, frames = cv2.VideoCapture(source), []
-    while True:
-        ok, frame = capture.read()
-        if not ok:
-            break
-        frames.append(frame)
-    fps = capture.get(cv2.CAP_PROP_FPS) or DEFAULT_FPS
-    capture.release()
-    return frames, fps
+class VideoFrames:
+    """A source's frames, decoded again on each pass instead of kept in memory.
+
+    shake_path needs an exact frame count to reproduce each seed. Count with grab()
+    because headers can be wrong and only the first frame needs conversion to BGR."""
+    def __init__(self, source):
+        self.source = source
+        self.count  = 0
+        capture = cv2.VideoCapture(source)
+        try:
+            self.fps = capture.get(cv2.CAP_PROP_FPS) or DEFAULT_FPS
+            ok, first = capture.read()
+            if ok:
+                self.size = (first.shape[1], first.shape[0])
+                self.count = 1
+                while capture.grab():
+                    self.count += 1
+        finally:
+            capture.release()
+
+    def __len__(self):
+        return self.count
+
+    def __iter__(self):
+        capture = cv2.VideoCapture(self.source)
+        try:
+            while True:
+                ok, frame = capture.read()
+                if not ok:
+                    return
+                yield frame
+        finally:
+            capture.release()
+
+def frame_size(frames):
+    """Return (width, height) of the first frame."""
+    if isinstance(frames, VideoFrames):
+        return frames.size
+    height, width = frames[0].shape[:2]
+    return width, height
 
 def shake_path(count, level, scale, seed=SEED):
     """Return (dx, dy, angle) per frame: slow random sway plus fast jitter."""
@@ -131,19 +173,30 @@ def shake_frame(frame, pose, previous_pose, level, scale, index):
         shaken = rolling_wobble(shaken, level["wobble"] * scale, index * 1.7)
     return shaken, math.hypot(move_x, move_y), matrix
 
+def shaken_passes(frames, passes):
+    """Shake each frame once per (level, seed) pass, so the source is decoded only once.
+
+    Yield the pass index, the shaken frame, its move in px and its matrix."""
+    scale = frame_size(frames)[0] / SHAKE_WIDTH_PX
+    paths = [shake_path(len(frames), level, scale, seed) for level, seed in passes]
+    for index, frame in enumerate(frames):
+        for number, ((level, _), path) in enumerate(zip(passes, paths)):
+            yield number, *shake_frame(frame, path[index], path[max(index - 1, 0)], level, scale, index)
+
 def shaken_frames(frames, level, seed=SEED):
     """Yield each frame shaken at the given level, with its move in px and its matrix."""
-    scale = frames[0].shape[1] / SHAKE_WIDTH_PX
-    path  = shake_path(len(frames), level, scale, seed)
-    for index, frame in enumerate(frames):
-        yield shake_frame(frame, path[index], path[max(index - 1, 0)], level, scale, index)
+    for _, shaken, move, matrix in shaken_passes(frames, [(level, seed)]):
+        yield shaken, move, matrix
 
 def write_shaken(frames, fps, level, path):
-    height, width = frames[0].shape[:2]
-    writer = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"mp4v"), fps, (width, height))
-    for shaken, _, _ in shaken_frames(frames, level):
-        writer.write(shaken)
-    writer.release()
+    writer = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"mp4v"), fps, frame_size(frames))
+    try:
+        if not writer.isOpened():
+            raise OSError(f"Cannot write shaken video to {path}")
+        for shaken, _, _ in shaken_frames(frames, level):
+            writer.write(shaken)
+    finally:
+        writer.release()
 
 def map_point(matrix, x, y):
     """Return where the affine matrix moves the point (x, y)."""
@@ -161,17 +214,18 @@ def first_by_id(markers):
         positions.setdefault(marker_id, (cx, cy))
     return positions
 
-def shake_run(frames, level, detector):
-    """Return per-frame raw and tracked {id: (cx, cy)}, movement in px and shake matrices."""
-    tracker = MarkerTracker()
-    raw, tracked, moves, matrices = [], [], [], []
-    for shaken, move, matrix in shaken_frames(frames, level):
+def shake_runs(frames, levels, detector):
+    """Return per level the per-frame raw and tracked {id: (cx, cy)}, movement in px and shake matrices."""
+    trackers = [MarkerTracker() for _ in levels]
+    runs     = [([], [], [], []) for _ in levels]
+    for number, shaken, move, matrix in shaken_passes(frames, [(level, SEED) for level in levels]):
+        raw, tracked, moves, matrices = runs[number]
         found = find_markers(shaken, detector)
         raw.append(first_by_id(found))
-        tracked.append(first_by_id(tracker.update(found)))
+        tracked.append(first_by_id(trackers[number].update(found)))
         moves.append(move)
         matrices.append(matrix)
-    return raw, tracked, moves, matrices
+    return runs
 
 def mean_error(expected, found):
     errors = [e for exp, fnd in zip(expected, found) for e in position_errors(exp, fnd)]
@@ -179,7 +233,8 @@ def mean_error(expected, found):
 
 def shake_rates(frames, detector):
     """Return the real marker IDs and, per level, the share of clean detections kept."""
-    clean_raw, clean_tracked, _, _ = shake_run(frames, SHAKE_LEVELS["clean"], detector)
+    runs = dict(zip(SHAKE_LEVELS, shake_runs(frames, SHAKE_LEVELS.values(), detector)))
+    clean_raw, clean_tracked, _, _ = runs["clean"]
     counts = {}
     for ids in clean_tracked:
         for marker_id in ids:
@@ -188,8 +243,7 @@ def shake_rates(frames, detector):
     reference = [ids.keys() & real for ids in clean_raw]
     total     = sum(len(ids) for ids in reference)
     rates = {}
-    for name, level in SHAKE_LEVELS.items():
-        raw, tracked, moves, matrices = shake_run(frames, level, detector)
+    for name, (raw, tracked, moves, matrices) in runs.items():
         expected = [{marker_id: map_point(matrix, *positions[marker_id]) for marker_id in positions if marker_id in real}
                     for positions, matrix in zip(clean_raw, matrices)]
         rates[name] = dict(
@@ -226,14 +280,19 @@ def main():
 
     if args.write and not args.source:
         parser.error("--write needs --source")
+    if args.write and Path(args.write).resolve() == Path(args.source).resolve():
+        parser.error("--write would overwrite --source while reading it")
+    if args.source:
+        frames = VideoFrames(args.source)
+        if not frames:
+            parser.error(f"no frames in {args.source}")
     if args.write:
-        frames, fps = read_frames(args.source)
-        write_shaken(frames, fps, SHAKE_LEVELS[args.level], args.write)
+        write_shaken(frames, frames.fps, SHAKE_LEVELS[args.level], args.write)
         print(f"[INFO] {len(frames)} frames shaken at {args.level} saved to {args.write}")
         return
     detector = detect.make_detector(args.dict)
     if args.source:
-        print_shake_table(read_frames(args.source)[0], detector)
+        print_shake_table(frames, detector)
         return
     print_table("blur px", BLUR_PX, lambda frame, level: blur_rate(frame, level, detector))
     print_table("wobble px", WOBBLE_PX, lambda frame, level: wobble_rate(frame, level, detector))

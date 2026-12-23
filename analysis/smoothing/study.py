@@ -48,12 +48,14 @@ def steady_matrix(width, height, zoom):
     """The shake transform with sway, jitter and rotation removed: zoom only."""
     return cv2.getRotationMatrix2D((width / 2, height / 2), 0, zoom)
 
-def _detect_pass(frames, level, seed, detector):
-    detections, matrices = [], []
-    for shaken, _, matrix in vibration_test.shaken_frames(frames, level, seed):
+def _detect_passes(frames, passes, detector):
+    """Return the detections and the shake matrices per frame, for each (level, seed) pass."""
+    results = [([], []) for _ in passes]
+    for number, shaken, _, matrix in vibration_test.shaken_passes(frames, passes):
+        detections, matrices = results[number]
         detections.append(vibration_test.find_markers(shaken, detector))
         matrices.append(matrix)
-    return detections, matrices
+    return results
 
 def replay(detections, smoothing):
     """Return {id: (cx, cy)} per frame from a fresh tracker; None gives the raw detections."""
@@ -65,8 +67,10 @@ def replay(detections, smoothing):
 def detect_runs(frames, dict_name, seeds=SEEDS, footage=""):
     """Detect markers in the footage at every shake level and seed."""
     detector  = detect.make_detector(dict_name)
-    height, width = frames[0].shape[:2]
-    clean_detections, _ = _detect_pass(frames, SHAKE_LEVELS["clean"], seeds[0], detector)
+    width, height = vibration_test.frame_size(frames)
+    passes    = [(name, seed) for name in SHAKE_LEVELS for seed in (seeds[:1] if name == "clean" else seeds)]
+    results   = _detect_passes(frames, [(SHAKE_LEVELS[name], seed) for name, seed in passes], detector)
+    clean_detections, _ = results[passes.index(("clean", seeds[0]))]
     clean_raw = replay(clean_detections, None)
     counts    = Counter(marker_id for ids in replay(clean_detections, SMOOTHING) for marker_id in ids)
     real      = {marker_id for marker_id, count in counts.items() if count >= vibration_test.REAL_MIN_FRAMES}
@@ -77,19 +81,16 @@ def detect_runs(frames, dict_name, seeds=SEEDS, footage=""):
             if marker_id in real:
                 positions.setdefault(marker_id, []).append((cx, cy))
 
-    runs = []
+    still = {}  # per level, shared by its seeds because it does not depend on the shake path
     for name, level in SHAKE_LEVELS.items():
         steady = steady_matrix(width, height, level["zoom"])
-        for seed in seeds[:1] if name == "clean" else seeds:
-            if name == "clean":
-                detections, matrices = clean_detections, [steady] * len(frames)
-            else:
-                detections, matrices = _detect_pass(frames, level, seed, detector)
-            truth = [{m: [map_point(matrix, *p) for p in points] for m, points in positions.items()}
-                     for positions, matrix in zip(clean_all, matrices)]
-            still = [{m: [map_point(steady, *p) for p in points] for m, points in positions.items()}
-                     for positions in clean_all]
-            runs.append(Run(name, seed, detections, truth, still))
+        still[name] = [{m: [map_point(steady, *p) for p in points] for m, points in positions.items()}
+                       for positions in clean_all]
+    runs = []
+    for (name, seed), (detections, matrices) in zip(passes, results):
+        truth = [{m: [map_point(matrix, *p) for p in points] for m, points in positions.items()}
+                 for positions, matrix in zip(clean_all, matrices)]
+        runs.append(Run(name, seed, detections, truth, still[name]))
     return Detected(footage, real, reference, runs)
 
 def cache_path(footage, seeds):
@@ -102,7 +103,7 @@ def load_or_detect(footage, seeds=SEEDS, refresh=False):
         with open(path, "rb") as f:
             return pickle.load(f)
     source, dict_name = FOOTAGE[footage]
-    frames, _ = vibration_test.read_frames(str(ROOT / source))
+    frames = vibration_test.VideoFrames(str(ROOT / source))
     if not frames:
         raise FileNotFoundError(f"No frames in {ROOT / source}. Download it as the README's "
                                 f"\"Test Footage\" section shows.")

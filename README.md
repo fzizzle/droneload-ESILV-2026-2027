@@ -15,6 +15,7 @@ droneload/
 ├── navigation/  payload/  comms/  mission/   # Planned
 └── vision/                     # Marker detection
     ├── detect.py               # Detection loop and command-line options
+    ├── recording.py            # Bounded live recording and video writer setup
     ├── pose.py                 # Marker position in metres
     ├── camera_opencv.py        # Any source cv2.VideoCapture can open
     ├── camera_rubikpi_csi.py   # RubikPi CSI camera (GStreamer pipeline)
@@ -180,7 +181,13 @@ If a live camera stops sending frames, the program reopens it every 2 s until fr
 
 A marker is reported only once it is seen in 3 of the last 5 frames, at the position detected in that frame. `--no-track` reports every detection instead, which a single image needs.
 
-`--show` plays the annotated video in a window; press `q` to stop. A video file plays at its own speed. `--record out.mp4` saves the same video. A recording of a video file keeps the file's frame rate. A recording of a live camera is written at 30 fps in real time, so frames are repeated or skipped when the loop runs slower or faster. Confirmed markers are outlined in green with their ID, unconfirmed ones in grey, and the top-left corner shows detection time, frames per second and both counts. For example, to watch tracking on the Shadow-ArUco footage:
+`--show` plays the annotated video in a window. Video files play at their original frame rate. Press `q` to stop. Confirmed markers have green outlines and an ID. Unconfirmed markers have grey outlines. The top-left corner shows detection time, frames per second and both marker counts.
+
+`--record out.mp4` saves the annotated video. File inputs keep every frame and the original frame rate. For live cameras, the recorder targets 30 fps by repeating or skipping frames. If the camera stalls or the encoder falls behind, the recorder drops excess frames so detection can continue. The recording can then be shorter than the elapsed time.
+
+The live recorder queues up to 15 frames and writes at most 10 copies of any one frame. It reports dropped frames on exit and waits up to 5 seconds for the encoder to finish. If the encoder times out, the file may be unreadable.
+
+Run this command to watch tracking on the Shadow-ArUco footage.
 
 ```bash
 python -m droneload.vision --source "test_footage/shadow-aruco/video_5/%05d.png" --dict DICT_ARUCO_MIP_36h12 --show
@@ -289,6 +296,8 @@ for level in mild moderate severe; do
         --write test_footage/shaken/shadow-aruco-$level.mp4 --level $level
 done
 ```
+
+The vibration test and smoothing study read the footage one frame at a time. Keep the source available for each pass. Memory use still grows with the number of detection results.
 
 Watch one with `python -m droneload.vision --source test_footage/shaken/fdcl-gwu-moderate.mp4 --dict DICT_ARUCO_ORIGINAL --show`. To score a method, run `python -m testing.vibration_test --source test_footage/fdcl-gwu/test_video.mp4 --dict DICT_ARUCO_ORIGINAL`, which applies the same shake and compares it with the clean footage. The baseline is in `droneload/vision/README.md`.
 

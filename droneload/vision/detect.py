@@ -1,5 +1,7 @@
 from .camera_opencv import OpenCVCamera
+from .recording import LiveRecorder, open_writer
 from .tracking.tracker import MarkerTracker
+from contextlib import ExitStack
 import argparse
 import cv2
 import csv
@@ -19,7 +21,6 @@ LOG_EVERY_SEC     = 2.0
 REOPEN_AFTER_SEC  = 2.0  # a live camera is reopened after this long without frames
 SHOW_WINDOW       = "droneload"
 RECORD_FPS        = 30  # also the rate assumed for a file that reports none
-RECORD_CODEC      = "mp4v"
 REJECTED_COLOR    = (128, 128, 128)  # markers the tracker has not confirmed
 CLAHE             = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
 
@@ -88,8 +89,12 @@ def init_csv(path):
     f      = open(path, "a", newline="")
     writer = csv.writer(f)
     if not exists:
-        writer.writerow(["timestamp_ms", "id", "label", "cx", "cy"])
-        f.flush()
+        try:
+            writer.writerow(["timestamp_ms", "id", "label", "cx", "cy"])
+            f.flush()
+        except BaseException:
+            f.close()
+            raise
     return f, writer
 
 def print_detections(detect_ms, detected_info):
@@ -105,6 +110,28 @@ def draw_status(vis, detect_ms, fps, confirmed, rejected):
     text = f"detect {detect_ms:.1f} ms  {fps:.0f} fps  confirmed {confirmed}  rejected {rejected}"
     cv2.rectangle(vis, (0, 0), (520, 36), (0, 0, 0), -1)
     cv2.putText(vis, text, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1, cv2.LINE_AA)
+
+def annotate(frame, raw, found, detect_ms, fps):
+    """Copy the frame and draw the reported markers, the rejected ones and the status line.
+
+    raw holds the (id, corner) detections, found the (id, cx, cy) positions reported from them.
+    """
+    vis       = frame.copy()
+    corner_of = {}
+    for marker_id, corner in raw:
+        corner_of.setdefault(marker_id, []).append(corner)
+
+    # Draw the raw outline nearest each reported position
+    kept     = [min(corner_of[marker_id], key=lambda c: cv2.norm(c[0].mean(axis=0) - (cx, cy)))
+                for marker_id, cx, cy in found]
+    kept_set = {id(corner) for corner in kept}
+    rejected = [corner for _, corner in raw if id(corner) not in kept_set]
+    if rejected:
+        cv2.aruco.drawDetectedMarkers(vis, rejected, borderColor=REJECTED_COLOR)
+    if kept:
+        cv2.aruco.drawDetectedMarkers(vis, kept, np.array([m for m, _, _ in found]).reshape(-1, 1))
+    draw_status(vis, detect_ms, fps, len(kept), len(rejected))
+    return vis
 
 def make_camera(source):
     if source == "rubikpi-csi":
@@ -132,32 +159,37 @@ def main():
                         help="save the annotated video to FILE, e.g. out.mp4")
     args = parser.parse_args()
 
-    camera = make_camera(args.source)
-    if not camera.open():
-        print("[ERROR] Camera failed to open. Exiting.")
-        exit(1)
-
-    detector         = make_detector(args.dict)
-    tracker          = None if args.no_track else MarkerTracker()
-    csv_file, writer = init_csv(DETECTION_LOG)
-    last_written     = {}
-    last_save        = 0.0
-    last_log         = 0.0
-    last_frame       = None
-    recorder         = None
-    record_start     = 0.0
-    written          = 0
-    show_start       = None
-    last_tick        = None
-    failing_since    = None
-    fps              = 0.0
-    file_fps         = source_fps(camera)
-    start_ms         = now_ms()
-    frame_index      = 0
-
-    print("[INFO] Starting detection loop... Press Ctrl+C to stop.")
+    csv_file = recorder = None
+    cleanup  = ExitStack()   # runs every callback, even if one of them fails
 
     try:
+        camera = make_camera(args.source)
+        cleanup.callback(camera.release)
+        if not camera.open():
+            print("[ERROR] Camera failed to open. Exiting.")
+            exit(1)
+
+        detector         = make_detector(args.dict)
+        tracker          = None if args.no_track else MarkerTracker()
+        csv_file, writer = init_csv(DETECTION_LOG)
+        cleanup.callback(csv_file.close)
+        if args.show:
+            cleanup.callback(cv2.destroyAllWindows)
+        last_written     = {}
+        last_save        = 0.0
+        last_log         = 0.0
+        last_frame       = None
+        record_start     = 0.0
+        show_start       = None
+        last_tick        = None
+        failing_since    = None
+        fps              = 0.0
+        file_fps         = source_fps(camera)
+        start_ms         = now_ms()
+        frame_index      = 0
+
+        print("[INFO] Starting detection loop... Press Ctrl+C to stop.")
+
         while True:
             ret, frame = camera.read()
             if not ret or frame is None:
@@ -165,7 +197,7 @@ def main():
                     # Show the last frame, since tracking hides the first one
                     if last_frame is not None:
                         print_detections(*last_frame[:2])
-                        cv2.imwrite(DEBUG_IMAGE_PATH, last_frame[2])
+                        cv2.imwrite(DEBUG_IMAGE_PATH, annotate(*last_frame[2]))
                     print("[INFO] End of source.")
                     break
                 if failing_since is None:
@@ -191,47 +223,34 @@ def main():
             frame_index += 1
             now = time.time()
 
-            vis            = frame.copy()
             detected_info  = []
-            kept_corners   = []
-            kept_ids       = []
-
-            found = []
-            corner_of = {}
-            raw_corners = []
+            found          = []
+            raw            = []
             if ids is not None and len(corners) > 0:
                 for corner, marker_id in zip(corners, ids.flatten()):
-                    if marker_min_side(corner) < MIN_SIDE_PX:
+                    side = marker_min_side(corner)
+                    if side < MIN_SIDE_PX:
                         continue
-                    found.append((int(marker_id), *center_of(corner), marker_min_side(corner)))
-                    corner_of.setdefault(int(marker_id), []).append(corner)
-                    raw_corners.append(corner)
+                    found.append((int(marker_id), *center_of(corner), side))
+                    raw.append((int(marker_id), corner))
 
             if tracker is not None:
                 found = tracker.update(found)
             else:
                 found = [(marker_id, cx, cy) for marker_id, cx, cy, _ in found]
 
+            rows_written = False
             for marker_id, cx, cy in found:
-                # Draw the raw outline nearest the reported position
-                corner = min(corner_of[marker_id], key=lambda c: cv2.norm(c[0].mean(axis=0) - (cx, cy)))
-                kept_corners.append(corner)
-                kept_ids.append(marker_id)
-
                 label = ARUCO_LABELS.get(marker_id, f"unknown_{marker_id}")
                 detected_info.append((marker_id, label, cx, cy))
 
                 last_ts = last_written.get(marker_id, 0)
                 if ts - last_ts >= WRITE_COOLDOWN_MS:
                     writer.writerow([ts, marker_id, label, cx, cy])
-                    csv_file.flush()
                     last_written[marker_id] = ts
-
-            rejected = [c for c in raw_corners if not any(c is k for k in kept_corners)]
-            if rejected:
-                cv2.aruco.drawDetectedMarkers(vis, rejected, borderColor=REJECTED_COLOR)
-            if kept_ids:
-                cv2.aruco.drawDetectedMarkers(vis, kept_corners, np.array(kept_ids).reshape(-1, 1))
+                    rows_written = True
+            if rows_written:
+                csv_file.flush()
 
             tick = time.perf_counter()
             if last_tick is not None:
@@ -239,18 +258,36 @@ def main():
                 dt  = max(tick - last_tick, 1e-6)
                 fps = 0.9 * fps + 0.1 / dt if fps else 1 / dt
             last_tick = tick
-            draw_status(vis, detect_ms, fps, len(kept_corners), len(rejected))
 
+            copies = 0
             if args.record:
                 if recorder is None:
-                    height, width = vis.shape[:2]
-                    recorder = cv2.VideoWriter(args.record, cv2.VideoWriter_fourcc(*RECORD_CODEC),
-                                               file_fps or RECORD_FPS, (width, height))
-                    record_start = time.perf_counter()
-                copies = 1 if file_fps is not None else frames_due(time.perf_counter() - record_start, written)
-                for _ in range(copies):
-                    recorder.write(vis)
-                written += copies
+                    size = (frame.shape[1], frame.shape[0])
+                    try:
+                        if file_fps is None:
+                            recorder = LiveRecorder(args.record, RECORD_FPS, size)
+                        else:
+                            recorder = open_writer(args.record, file_fps, size)
+                    except OSError as error:
+                        print(f"[ERROR] {error}")
+                        if file_fps is not None:
+                            exit(1)
+                        print("[WARNING] Detection continues without recording.")
+                        args.record = None
+                    else:
+                        cleanup.callback(recorder.release)
+                        record_start = time.perf_counter()
+                if recorder is not None:
+                    # A file is encoded in full; a live camera must not wait for the encoder
+                    copies = 1 if file_fps is not None else recorder.accept(
+                        frames_due(time.perf_counter() - record_start, recorder.offered))
+
+            # Drawing is only worth its cost on frames that are used
+            save_due   = now - last_save >= SAVE_EVERY_SEC
+            vis = annotate(frame, raw, found, detect_ms, fps) if copies or args.show or save_due else None
+
+            for _ in range(copies):
+                recorder.write(vis)
 
             if args.show:
                 cv2.imshow(SHOW_WINDOW, vis)
@@ -270,24 +307,23 @@ def main():
                 print_detections(detect_ms, detected_info)
 
             #  Save debug image 
-            if now - last_save >= SAVE_EVERY_SEC:
+            if save_due:
                 last_save = now
                 cv2.imwrite(DEBUG_IMAGE_PATH, vis)
 
-            last_frame = (detect_ms, detected_info, vis)
+            if file_fps is not None:
+                last_frame = (detect_ms, detected_info, (frame, raw, found, detect_ms, fps))
 
     except KeyboardInterrupt:
         print("\n[INFO] Stopping...")
 
     finally:
-        camera.release()
-        csv_file.close()
-        if recorder is not None:
-            recorder.release()
-            print(f"[INFO] Video saved to {args.record}")
-        if args.show:
-            cv2.destroyAllWindows()
-        print(f"[INFO] Camera released. Detections saved to {DETECTION_LOG}")
+        cleanup.close()
+        if csv_file is not None:
+            print(f"[INFO] Camera released. Detections saved to {DETECTION_LOG}")
+
+    if recorder is not None and file_fps is not None:
+        print(f"[INFO] Video saved to {args.record}")
 
 
 if __name__ == "__main__":
