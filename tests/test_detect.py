@@ -253,9 +253,9 @@ def test_write_shaken(tmp_path):
     path = str(tmp_path / "shaken.mp4")
     vibration_test.write_shaken(frames, 30, vibration_test.SHAKE_LEVELS["severe"], path)
 
-    written, fps = vibration_test.read_frames(path)
-    assert len(written) == 5 and fps == 30
-    assert written[0].shape == frames[0].shape
+    written = vibration_test.VideoFrames(path)
+    assert len(written) == 5 and written.fps == 30
+    assert next(iter(written)).shape == frames[0].shape
 
 def test_position_errors_matches_ids():
     assert vibration_test.position_errors({1: (0, 0), 2: (10, 10)}, {1: (3, 4), 3: (0, 0)}) == [5.0]
